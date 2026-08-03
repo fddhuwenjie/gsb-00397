@@ -8,6 +8,20 @@ export function HUD() {
       <div className="bg-slate-900/80 backdrop-blur-sm border border-cyan-500/50 rounded-lg p-4 shadow-lg shadow-cyan-500/10">
         <div className="font-mono text-sm space-y-2">
           <div className="flex items-center gap-3">
+            <span className="text-cyan-400 font-medium min-w-24">STATUS</span>
+            {isGenerating ? (
+              <span className="flex items-center gap-2 text-orange-400 font-bold">
+                <span className="w-2 h-2 rounded-full bg-orange-400 animate-pulse" />
+                GENERATING
+              </span>
+            ) : (
+              <span className="flex items-center gap-2 text-emerald-400 font-bold">
+                <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                READY
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-3">
             <span className="text-cyan-400 font-medium min-w-24">FPS</span>
             <span className="text-white font-bold">{fps.toFixed(0)}</span>
           </div>

@@ -13,31 +13,32 @@ import type {
 
 declare const self: Worker & { postMessage: (message: any, transfer?: Transferable[]) => void };
 
-function postProgress(percent: number) {
-  self.postMessage({ type: 'PROGRESS', percent });
+function postProgress(percent: number, taskId?: number) {
+  self.postMessage({ type: 'PROGRESS', percent, taskId });
 }
 
 function handleGenerateHeightmap(msg: WorkerGenerateHeightmap) {
-  const { noiseParams, terrainParams } = msg;
+  const { noiseParams, terrainParams, taskId } = msg;
   const size = terrainParams.worldSize;
   const { data, min, max } = generateHeightmap(noiseParams, size, size);
-  postProgress(100);
+  postProgress(100, taskId);
   self.postMessage(
-    { type: 'HEIGHTMAP_READY', data, width: size, height: size, min, max },
+    { type: 'HEIGHTMAP_READY', taskId, data, width: size, height: size, min, max },
     [data.buffer] as Transferable[],
   );
 }
 
 function handleGenerateMesh(msg: WorkerGenerateMesh) {
-  const { chunkId, lodLevel, noiseParams, terrainParams, globalMin, globalMax } = msg;
-  const { chunkSize, heightScale, waterLevel, worldSize } = terrainParams;
+  const { chunkId, lodLevel, noiseParams, terrainParams, globalMin, globalMax, taskId } = msg;
+  const { chunkSize, heightScale, waterLevel } = terrainParams;
 
   const lodScale = Math.pow(2, lodLevel);
   const effectiveChunkSize = Math.max(1, Math.floor(chunkSize / lodScale));
+  const cellSize = chunkSize / effectiveChunkSize;
   const offsetX = chunkId.x * chunkSize;
   const offsetZ = chunkId.z * chunkSize;
 
-  postProgress(20);
+  postProgress(20, taskId);
   const { data: heightmap } = generateHeightmap(
     noiseParams,
     effectiveChunkSize + 1,
@@ -46,9 +47,10 @@ function handleGenerateMesh(msg: WorkerGenerateMesh) {
     offsetZ,
     globalMin,
     globalMax,
+    cellSize,
   );
 
-  postProgress(50);
+  postProgress(50, taskId);
   const mesh = generateMesh(
     heightmap,
     effectiveChunkSize + 1,
@@ -59,7 +61,7 @@ function handleGenerateMesh(msg: WorkerGenerateMesh) {
     offsetZ,
   );
 
-  postProgress(75);
+  postProgress(75, taskId);
   const vertexCount = (effectiveChunkSize + 1) * (effectiveChunkSize + 1);
   const colors = generateColors(heightmap, mesh.normals, vertexCount, waterLevel);
 
@@ -72,9 +74,9 @@ function handleGenerateMesh(msg: WorkerGenerateMesh) {
     indices: mesh.indices,
   };
 
-  postProgress(100);
+  postProgress(100, taskId);
   self.postMessage(
-    { type: 'MESH_READY', meshData },
+    { type: 'MESH_READY', taskId, meshData },
     [
       meshData.positions.buffer,
       meshData.normals.buffer,
@@ -93,7 +95,7 @@ function handleExportHeightmap(msg: WorkerExportHeightmap) {
     const { data, min, max } = generateHeightmap(noiseParams, width, height);
     postProgress(100);
     self.postMessage(
-      { type: 'HEIGHTMAP_READY', data, width, height, min, max },
+      { type: 'HEIGHTMAP_READY', taskId: -1, data, width, height, min, max },
       [data.buffer] as Transferable[],
     );
     return;
@@ -138,7 +140,7 @@ function handleExportHeightmap(msg: WorkerExportHeightmap) {
   }
 
   self.postMessage(
-    { type: 'HEIGHTMAP_READY', data: result, width, height, min: globalMin, max: globalMax },
+    { type: 'HEIGHTMAP_READY', taskId: -1, data: result, width, height, min: globalMin, max: globalMax },
     [result.buffer] as Transferable[],
   );
 }

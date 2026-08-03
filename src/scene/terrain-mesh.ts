@@ -15,6 +15,7 @@ export class TerrainMeshManager {
   private globalMin: number | null = null;
   private globalMax: number | null = null;
   private heightmapReady: boolean = false;
+  private generation: number = 0;
 
   constructor(
     scene: THREE.Scene,
@@ -30,6 +31,14 @@ export class TerrainMeshManager {
   }
 
   handleWorkerMessage(result: any): void {
+    // Reject results from a superseded generation. When the seed changes we bump
+    // the generation counter; any in-flight worker result tagged with an older
+    // generation must not be written into the scene, otherwise a slow stale task
+    // could overwrite the newly requested terrain.
+    if (result.generation !== undefined && result.generation !== this.generation) {
+      return;
+    }
+
     if (result.type === 'MESH_READY') {
       this.onMeshReady(result.meshData);
     } else if (result.type === 'HEIGHTMAP_READY') {
@@ -97,6 +106,11 @@ export class TerrainMeshManager {
     if (this.pendingRequests.has(key)) return;
     if (this.globalMin === null || this.globalMax === null) return;
 
+    // Mark as pending BEFORE dispatching. A synchronous worker (or a very fast
+    // response) would otherwise delete the key in onMeshReady before we add it,
+    // leaving it stuck in pendingRequests and never reloadable.
+    this.pendingRequests.add(key);
+
     this.worker.postMessage({
       type: 'GENERATE_MESH',
       chunkId: { x: chunkX, z: chunkZ },
@@ -105,9 +119,8 @@ export class TerrainMeshManager {
       terrainParams: this.terrainParams,
       globalMin: this.globalMin,
       globalMax: this.globalMax,
+      generation: this.generation,
     });
-
-    this.pendingRequests.add(key);
   }
 
   onMeshReady(data: ChunkMeshData): void {
@@ -139,6 +152,10 @@ export class TerrainMeshManager {
   }
 
   updateParams(noiseParams: NoiseParams, terrainParams: TerrainParams): void {
+    // Start a new generation so any in-flight results from the previous seed are
+    // discarded when they arrive. Returns the new generation for the caller to
+    // stamp on its GENERATE_HEIGHTMAP request.
+    this.generation++;
     this.noiseParams = noiseParams;
     this.terrainParams = terrainParams;
     this.lodDistances = terrainParams.lodDistances;
@@ -155,6 +172,10 @@ export class TerrainMeshManager {
     this.chunkLodLevels.clear();
     this.pendingRequests.clear();
     this.heightmapCache.clear();
+  }
+
+  getGeneration(): number {
+    return this.generation;
   }
 
   getHeightmap(): Float32Array | null {

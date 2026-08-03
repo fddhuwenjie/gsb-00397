@@ -86,7 +86,15 @@ export function App() {
     const worker = createTerrainWorker();
     workerRef.current = worker;
 
-    const terrainManager = new TerrainMeshManager(scene, worker, noiseParamsRef.current, terrainParamsRef.current);
+    const terrainManager = new TerrainMeshManager(
+      scene,
+      worker,
+      noiseParamsRef.current,
+      terrainParamsRef.current,
+      {
+        onChunksChange: (count) => setChunkCount(count),
+      },
+    );
     terrainManagerRef.current = terrainManager;
 
     const waterMesh = new WaterMesh(
@@ -196,7 +204,7 @@ export function App() {
           setExportProgress(result.percent);
         } else if (useTerrainStore.getState().isEroding) {
           setProgress(result.percent);
-        } else {
+        } else if (terrainManagerRef.current && terrainManagerRef.current.isCurrentTask(result.taskId)) {
           setProgress(result.percent);
           if (result.percent === 100) {
             setIsGenerating(false);
@@ -223,11 +231,10 @@ export function App() {
       }
     };
 
-    worker.postMessage({
-      type: 'GENERATE_HEIGHTMAP',
-      noiseParams: noiseParamsRef.current,
-      terrainParams: terrainParamsRef.current,
-    });
+    terrainManagerRef.current.beginGeneration(
+      noiseParamsRef.current,
+      terrainParamsRef.current,
+    );
     setIsGenerating(true);
 
     let frameCount = 0;
@@ -248,7 +255,6 @@ export function App() {
 
         if (terrainManagerRef.current) {
           setTriangleCount(terrainManagerRef.current.getTriangleCount());
-          setChunkCount(terrainManagerRef.current.getChunks().size);
         }
       }
 
@@ -301,13 +307,12 @@ export function App() {
 
   const handleRegenerate = () => {
     if (!terrainManagerRef.current || !workerRef.current) return;
-    
-    terrainManagerRef.current.updateParams(noiseParamsRef.current, terrainParamsRef.current);
-    workerRef.current.postMessage({
-      type: 'GENERATE_HEIGHTMAP',
-      noiseParams: noiseParamsRef.current,
-      terrainParams: terrainParamsRef.current,
-    });
+
+    terrainManagerRef.current.beginGeneration(
+      noiseParamsRef.current,
+      terrainParamsRef.current,
+    );
+    setProgress(0);
     setIsGenerating(true);
   };
 

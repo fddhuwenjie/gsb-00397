@@ -2,6 +2,10 @@ import * as THREE from 'three';
 import type { NoiseParams, TerrainParams, ChunkMeshData } from '../types/terrain';
 import { getLodLevel } from '../terrain/lod';
 
+export interface ChunkManagerOptions {
+  onChunksChange?: (chunkCount: number) => void;
+}
+
 export class TerrainMeshManager {
   private scene: THREE.Scene;
   private worker: Worker;
@@ -10,29 +14,89 @@ export class TerrainMeshManager {
   private chunks: Map<string, THREE.Mesh> = new Map();
   private heightmapCache: Map<string, Float32Array> = new Map();
   private pendingRequests: Set<string> = new Set();
+  private requestedLod: Map<string, number> = new Map();
   private lodDistances: [number, number, number];
+  private retainDistance: number;
   private chunkLodLevels: Map<string, number> = new Map();
   private globalMin: number | null = null;
   private globalMax: number | null = null;
   private heightmapReady: boolean = false;
+  private currentTaskId: number = 0;
+  private hasActiveTask: boolean = false;
+  private onChunksChange?: (chunkCount: number) => void;
 
   constructor(
     scene: THREE.Scene,
     worker: Worker,
     noiseParams: NoiseParams,
     terrainParams: TerrainParams,
+    options?: ChunkManagerOptions,
   ) {
     this.scene = scene;
     this.worker = worker;
     this.noiseParams = noiseParams;
     this.terrainParams = terrainParams;
     this.lodDistances = terrainParams.lodDistances;
+    this.retainDistance = terrainParams.retainDistance;
+    this.onChunksChange = options?.onChunksChange;
+  }
+
+  beginGeneration(noiseParams: NoiseParams, terrainParams: TerrainParams): number {
+    this.noiseParams = noiseParams;
+    this.terrainParams = terrainParams;
+    this.lodDistances = terrainParams.lodDistances;
+    this.retainDistance = terrainParams.retainDistance;
+
+    this.currentTaskId += 1;
+    this.hasActiveTask = true;
+
+    for (const [, mesh] of this.chunks) {
+      this.scene.remove(mesh);
+      mesh.geometry.dispose();
+      (mesh.material as THREE.Material).dispose();
+    }
+    this.chunks.clear();
+    this.chunkLodLevels.clear();
+    this.pendingRequests.clear();
+    this.requestedLod.clear();
+    this.heightmapCache.clear();
+    this.globalMin = null;
+    this.globalMax = null;
+    this.heightmapReady = false;
+
+    this.worker.postMessage({
+      type: 'GENERATE_HEIGHTMAP',
+      noiseParams: this.noiseParams,
+      terrainParams: this.terrainParams,
+      taskId: this.currentTaskId,
+    });
+
+    this.notifyChunksChange();
+    return this.currentTaskId;
+  }
+
+  isCurrentTask(taskId: number | undefined | null): boolean {
+    if (taskId === undefined || taskId === null) {
+      return !this.hasActiveTask;
+    }
+    return taskId === this.currentTaskId;
+  }
+
+  getCurrentTaskId(): number {
+    return this.currentTaskId;
   }
 
   handleWorkerMessage(result: any): void {
     if (result.type === 'MESH_READY') {
+      if (!this.isCurrentTask(result.taskId)) {
+        return;
+      }
       this.onMeshReady(result.meshData);
     } else if (result.type === 'HEIGHTMAP_READY') {
+      if (!this.isCurrentTask(result.taskId)) {
+        return;
+      }
+      this.hasActiveTask = false;
       this.heightmapCache.set('full', result.data);
       this.globalMin = result.min;
       this.globalMax = result.max;
@@ -40,32 +104,41 @@ export class TerrainMeshManager {
     }
   }
 
-  update(camera: THREE.Camera): void {
+  update(cameraOrPosition: THREE.Camera | { x: number; z: number }): void {
     if (!this.heightmapReady || this.globalMin === null || this.globalMax === null) {
       return;
     }
 
-    const camPos = camera.position;
-    const worldSize = this.terrainParams.worldSize;
+    const camPos =
+      cameraOrPosition instanceof THREE.Camera
+        ? cameraOrPosition.position
+        : cameraOrPosition;
+
     const chunkSize = this.terrainParams.chunkSize;
-    const viewDistance = this.lodDistances[2];
+    const loadDistance = this.lodDistances[2];
+    const retainDistance = Math.max(this.retainDistance, loadDistance);
 
-    const startChunkX = Math.floor((camPos.x - viewDistance) / chunkSize);
-    const endChunkX = Math.floor((camPos.x + viewDistance) / chunkSize);
-    const startChunkZ = Math.floor((camPos.z - viewDistance) / chunkSize);
-    const endChunkZ = Math.floor((camPos.z + viewDistance) / chunkSize);
+    const loadStartX = Math.floor((camPos.x - loadDistance) / chunkSize);
+    const loadEndX = Math.floor((camPos.x + loadDistance) / chunkSize);
+    const loadStartZ = Math.floor((camPos.z - loadDistance) / chunkSize);
+    const loadEndZ = Math.floor((camPos.z + loadDistance) / chunkSize);
 
-    const visibleChunks = new Set<string>();
+    const retainStartX = Math.floor((camPos.x - retainDistance) / chunkSize);
+    const retainEndX = Math.floor((camPos.x + retainDistance) / chunkSize);
+    const retainStartZ = Math.floor((camPos.z - retainDistance) / chunkSize);
+    const retainEndZ = Math.floor((camPos.z + retainDistance) / chunkSize);
 
-    for (let cx = startChunkX; cx <= endChunkX; cx++) {
-      for (let cz = startChunkZ; cz <= endChunkZ; cz++) {
-        if (cx < 0 || cz < 0) continue;
-        if ((cx + 1) * chunkSize > worldSize) continue;
-        if ((cz + 1) * chunkSize > worldSize) continue;
+    const retainedChunks = new Set<string>();
 
+    for (let cx = retainStartX; cx <= retainEndX; cx++) {
+      for (let cz = retainStartZ; cz <= retainEndZ; cz++) {
+        retainedChunks.add(`${cx},${cz}`);
+      }
+    }
+
+    for (let cx = loadStartX; cx <= loadEndX; cx++) {
+      for (let cz = loadStartZ; cz <= loadEndZ; cz++) {
         const key = `${cx},${cz}`;
-        visibleChunks.add(key);
-
         const chunkCenterX = (cx + 0.5) * chunkSize;
         const chunkCenterZ = (cz + 0.5) * chunkSize;
         const dx = camPos.x - chunkCenterX;
@@ -74,31 +147,45 @@ export class TerrainMeshManager {
 
         const lodLevel = getLodLevel(distance, this.lodDistances);
         const currentLod = this.chunkLodLevels.get(key);
+        const pendingLod = this.requestedLod.get(key);
 
-        if (currentLod === undefined || currentLod !== lodLevel) {
+        const needsRequest =
+          currentLod === undefined ||
+          currentLod !== lodLevel;
+        const alreadyRequestedAtLod = pendingLod === lodLevel && this.pendingRequests.has(key);
+
+        if (needsRequest && !alreadyRequestedAtLod) {
           this.requestChunk(cx, cz, lodLevel);
         }
       }
     }
 
+    let removedAny = false;
     for (const [key, mesh] of this.chunks) {
-      if (!visibleChunks.has(key)) {
+      if (!retainedChunks.has(key)) {
         this.scene.remove(mesh);
         mesh.geometry.dispose();
         (mesh.material as THREE.Material).dispose();
         this.chunks.delete(key);
         this.chunkLodLevels.delete(key);
+        this.requestedLod.delete(key);
+        this.pendingRequests.delete(key);
+        removedAny = true;
       }
+    }
+
+    if (removedAny) {
+      this.notifyChunksChange();
     }
   }
 
   requestChunk(chunkX: number, chunkZ: number, lodLevel: number): void {
     const key = `${chunkX},${chunkZ}`;
-    if (this.pendingRequests.has(key)) return;
     if (this.globalMin === null || this.globalMax === null) return;
 
     this.worker.postMessage({
       type: 'GENERATE_MESH',
+      taskId: this.currentTaskId,
       chunkId: { x: chunkX, z: chunkZ },
       lodLevel,
       noiseParams: this.noiseParams,
@@ -108,11 +195,21 @@ export class TerrainMeshManager {
     });
 
     this.pendingRequests.add(key);
+    this.requestedLod.set(key, lodLevel);
   }
 
   onMeshReady(data: ChunkMeshData): void {
     const key = `${data.id.x},${data.id.z}`;
+
+    if (!this.pendingRequests.has(key)) {
+      return;
+    }
+    if (this.requestedLod.get(key) !== data.lodLevel) {
+      return;
+    }
+
     this.pendingRequests.delete(key);
+    this.requestedLod.delete(key);
 
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(data.positions, 3));
@@ -136,12 +233,20 @@ export class TerrainMeshManager {
 
     this.chunks.set(key, mesh);
     this.chunkLodLevels.set(key, data.lodLevel);
+    this.notifyChunksChange();
+  }
+
+  private notifyChunksChange(): void {
+    if (this.onChunksChange) {
+      this.onChunksChange(this.chunks.size);
+    }
   }
 
   updateParams(noiseParams: NoiseParams, terrainParams: TerrainParams): void {
     this.noiseParams = noiseParams;
     this.terrainParams = terrainParams;
     this.lodDistances = terrainParams.lodDistances;
+    this.retainDistance = terrainParams.retainDistance;
     this.heightmapReady = false;
     this.globalMin = null;
     this.globalMax = null;
@@ -154,7 +259,9 @@ export class TerrainMeshManager {
     this.chunks.clear();
     this.chunkLodLevels.clear();
     this.pendingRequests.clear();
+    this.requestedLod.clear();
     this.heightmapCache.clear();
+    this.notifyChunksChange();
   }
 
   getHeightmap(): Float32Array | null {
@@ -175,6 +282,8 @@ export class TerrainMeshManager {
     this.chunks.clear();
     this.chunkLodLevels.clear();
     this.pendingRequests.clear();
+    this.requestedLod.clear();
+    this.notifyChunksChange();
   }
 
   getChunks(): Map<string, THREE.Mesh> {
@@ -209,7 +318,7 @@ export class TerrainMeshManager {
       const pos = mesh.geometry.getAttribute('position').array as Float32Array;
       const norm = mesh.geometry.getAttribute('normal').array as Float32Array;
       const idx = mesh.geometry.index ? mesh.geometry.index.array as Uint32Array : new Uint32Array(0);
-      
+
       chunkData.push({ pos, norm, idx });
       totalVertices += pos.length / 3;
       totalIndices += idx.length;
@@ -226,11 +335,11 @@ export class TerrainMeshManager {
       const vertexCount = data.pos.length / 3;
       positions.set(data.pos, vertexOffset * 3);
       normals.set(data.norm, vertexOffset * 3);
-      
+
       for (let i = 0; i < data.idx.length; i++) {
         indices[indexOffset + i] = data.idx[i] + vertexOffset;
       }
-      
+
       vertexOffset += vertexCount;
       indexOffset += data.idx.length;
     }
@@ -247,6 +356,8 @@ export class TerrainMeshManager {
     this.chunks.clear();
     this.chunkLodLevels.clear();
     this.pendingRequests.clear();
+    this.requestedLod.clear();
     this.heightmapCache.clear();
+    this.notifyChunksChange();
   }
 }

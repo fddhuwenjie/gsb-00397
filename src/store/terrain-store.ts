@@ -44,6 +44,7 @@ const defaultTerrainParams: TerrainParams = {
   chunkSize: 64,
   worldSize: 512,
   lodDistances: [80, 160, 320],
+  retainDistance: 448,
 };
 
 const defaultErosionParams: ErosionParams = {

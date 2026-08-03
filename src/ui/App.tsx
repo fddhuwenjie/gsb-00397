@@ -28,6 +28,8 @@ export function App() {
   const isExportingRef = useRef(false);
   const showLodDebugRef = useRef(false);
   const showChunkBordersRef = useRef(false);
+  const chunkCountRef = useRef(0);
+  const triangleCountRef = useRef(0);
   const noiseParamsRef = useRef(useTerrainStore.getState().noiseParams);
   const terrainParamsRef = useRef(useTerrainStore.getState().terrainParams);
   const erosionParamsRef = useRef(useTerrainStore.getState().erosionParams);
@@ -192,6 +194,14 @@ export function App() {
         terrainManagerRef.current.handleWorkerMessage(result);
       }
       if (result.type === 'PROGRESS') {
+        // Ignore progress from stale generations (e.g. a previous seed).
+        if (
+          result.generation !== undefined &&
+          terrainManagerRef.current &&
+          result.generation !== terrainManagerRef.current.getGeneration()
+        ) {
+          return;
+        }
         if (isExportingRef.current) {
           setExportProgress(result.percent);
         } else if (useTerrainStore.getState().isEroding) {
@@ -227,6 +237,7 @@ export function App() {
       type: 'GENERATE_HEIGHTMAP',
       noiseParams: noiseParamsRef.current,
       terrainParams: terrainParamsRef.current,
+      generation: terrainManager.getGeneration(),
     });
     setIsGenerating(true);
 
@@ -245,15 +256,22 @@ export function App() {
         setFps(fps);
         frameCount = 0;
         lastFpsUpdate = now;
-
-        if (terrainManagerRef.current) {
-          setTriangleCount(terrainManagerRef.current.getTriangleCount());
-          setChunkCount(terrainManagerRef.current.getChunks().size);
-        }
       }
 
       if (terrainManagerRef.current && cameraRef.current) {
         terrainManagerRef.current.update(cameraRef.current);
+      }
+
+      // Sync HUD stats from the actual manager state whenever it changes.
+      if (terrainManagerRef.current) {
+        const chunkCount = terrainManagerRef.current.getChunks().size;
+        const triangleCount = terrainManagerRef.current.getTriangleCount();
+        if (chunkCount !== chunkCountRef.current || triangleCount !== triangleCountRef.current) {
+          chunkCountRef.current = chunkCount;
+          triangleCountRef.current = triangleCount;
+          setChunkCount(chunkCount);
+          setTriangleCount(triangleCount);
+        }
       }
 
       updateLodDebug();
@@ -301,12 +319,13 @@ export function App() {
 
   const handleRegenerate = () => {
     if (!terrainManagerRef.current || !workerRef.current) return;
-    
+
     terrainManagerRef.current.updateParams(noiseParamsRef.current, terrainParamsRef.current);
     workerRef.current.postMessage({
       type: 'GENERATE_HEIGHTMAP',
       noiseParams: noiseParamsRef.current,
       terrainParams: terrainParamsRef.current,
+      generation: terrainManagerRef.current.getGeneration(),
     });
     setIsGenerating(true);
   };

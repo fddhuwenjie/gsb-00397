@@ -32,6 +32,7 @@ export interface ChunkId {
 export interface ChunkMeshData {
   id: ChunkId;
   lodLevel: number;
+  generation?: number;
   positions: Float32Array;
   normals: Float32Array;
   colors: Float32Array;
@@ -44,6 +45,7 @@ export interface WorkerGenerateHeightmap {
   type: 'GENERATE_HEIGHTMAP';
   noiseParams: NoiseParams;
   terrainParams: TerrainParams;
+  generation?: number;
 }
 
 export interface WorkerGenerateMesh {
@@ -54,6 +56,7 @@ export interface WorkerGenerateMesh {
   terrainParams: TerrainParams;
   globalMin?: number;
   globalMax?: number;
+  generation?: number;
 }
 
 export interface WorkerExportHeightmap {
@@ -81,6 +84,7 @@ export interface WorkerHeightmapResult {
   height: number;
   min: number;
   max: number;
+  generation?: number;
 }
 
 export interface WorkerMeshResult {
@@ -91,6 +95,7 @@ export interface WorkerMeshResult {
 export interface WorkerProgressResult {
   type: 'PROGRESS';
   percent: number;
+  generation?: number;
 }
 
 export interface WorkerErosionResult {

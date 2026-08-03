@@ -15,6 +15,7 @@ export class TerrainMeshManager {
   private globalMin: number | null = null;
   private globalMax: number | null = null;
   private heightmapReady: boolean = false;
+  private generation: number = 0;
 
   constructor(
     scene: THREE.Scene,
@@ -33,11 +34,18 @@ export class TerrainMeshManager {
     if (result.type === 'MESH_READY') {
       this.onMeshReady(result.meshData);
     } else if (result.type === 'HEIGHTMAP_READY') {
+      // Only results belonging to the current generation may be applied;
+      // stale results from a previous seed/params are dropped.
+      if (result.generation !== this.generation) return;
       this.heightmapCache.set('full', result.data);
       this.globalMin = result.min;
       this.globalMax = result.max;
       this.heightmapReady = true;
     }
+  }
+
+  getGeneration(): number {
+    return this.generation;
   }
 
   update(camera: THREE.Camera): void {
@@ -97,6 +105,7 @@ export class TerrainMeshManager {
     if (this.pendingRequests.has(key)) return;
     if (this.globalMin === null || this.globalMax === null) return;
 
+    this.pendingRequests.add(key);
     this.worker.postMessage({
       type: 'GENERATE_MESH',
       chunkId: { x: chunkX, z: chunkZ },
@@ -105,12 +114,14 @@ export class TerrainMeshManager {
       terrainParams: this.terrainParams,
       globalMin: this.globalMin,
       globalMax: this.globalMax,
+      generation: this.generation,
     });
-
-    this.pendingRequests.add(key);
   }
 
   onMeshReady(data: ChunkMeshData): void {
+    // Drop mesh results from stale generations (e.g. previous seed).
+    if (data.generation !== this.generation) return;
+
     const key = `${data.id.x},${data.id.z}`;
     this.pendingRequests.delete(key);
 
@@ -145,6 +156,7 @@ export class TerrainMeshManager {
     this.heightmapReady = false;
     this.globalMin = null;
     this.globalMax = null;
+    this.generation++;
 
     for (const [, mesh] of this.chunks) {
       this.scene.remove(mesh);

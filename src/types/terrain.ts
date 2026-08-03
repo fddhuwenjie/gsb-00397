@@ -22,6 +22,7 @@ export interface TerrainParams {
   chunkSize: number;
   worldSize: number;
   lodDistances: [number, number, number];
+  retainDistance: number;
 }
 
 export interface ChunkId {
@@ -44,10 +45,12 @@ export interface WorkerGenerateHeightmap {
   type: 'GENERATE_HEIGHTMAP';
   noiseParams: NoiseParams;
   terrainParams: TerrainParams;
+  taskId?: number;
 }
 
 export interface WorkerGenerateMesh {
   type: 'GENERATE_MESH';
+  taskId?: number;
   chunkId: ChunkId;
   lodLevel: number;
   noiseParams: NoiseParams;
@@ -81,16 +84,19 @@ export interface WorkerHeightmapResult {
   height: number;
   min: number;
   max: number;
+  taskId?: number;
 }
 
 export interface WorkerMeshResult {
   type: 'MESH_READY';
   meshData: ChunkMeshData;
+  taskId?: number;
 }
 
 export interface WorkerProgressResult {
   type: 'PROGRESS';
   percent: number;
+  taskId?: number;
 }
 
 export interface WorkerErosionResult {

@@ -31,6 +31,7 @@ export function App() {
   const noiseParamsRef = useRef(useTerrainStore.getState().noiseParams);
   const terrainParamsRef = useRef(useTerrainStore.getState().terrainParams);
   const erosionParamsRef = useRef(useTerrainStore.getState().erosionParams);
+  const generationTaskIdRef = useRef(0);
 
   const [isExporting, setIsExporting] = useState(false);
   const [exportProgress, setExportProgress] = useState(0);
@@ -196,7 +197,7 @@ export function App() {
           setExportProgress(result.percent);
         } else if (useTerrainStore.getState().isEroding) {
           setProgress(result.percent);
-        } else {
+        } else if (result.taskId === generationTaskIdRef.current) {
           setProgress(result.percent);
           if (result.percent === 100) {
             setIsGenerating(false);
@@ -223,8 +224,13 @@ export function App() {
       }
     };
 
+    generationTaskIdRef.current = terrainManager.beginGeneration(
+      noiseParamsRef.current,
+      terrainParamsRef.current,
+    );
     worker.postMessage({
       type: 'GENERATE_HEIGHTMAP',
+      taskId: generationTaskIdRef.current,
       noiseParams: noiseParamsRef.current,
       terrainParams: terrainParamsRef.current,
     });
@@ -245,15 +251,12 @@ export function App() {
         setFps(fps);
         frameCount = 0;
         lastFpsUpdate = now;
-
-        if (terrainManagerRef.current) {
-          setTriangleCount(terrainManagerRef.current.getTriangleCount());
-          setChunkCount(terrainManagerRef.current.getChunks().size);
-        }
       }
 
       if (terrainManagerRef.current && cameraRef.current) {
         terrainManagerRef.current.update(cameraRef.current);
+        setTriangleCount(terrainManagerRef.current.getTriangleCount());
+        setChunkCount(terrainManagerRef.current.getChunks().size);
       }
 
       updateLodDebug();
@@ -301,14 +304,19 @@ export function App() {
 
   const handleRegenerate = () => {
     if (!terrainManagerRef.current || !workerRef.current) return;
-    
-    terrainManagerRef.current.updateParams(noiseParamsRef.current, terrainParamsRef.current);
+
+    generationTaskIdRef.current = terrainManagerRef.current.beginGeneration(
+      noiseParamsRef.current,
+      terrainParamsRef.current,
+    );
     workerRef.current.postMessage({
       type: 'GENERATE_HEIGHTMAP',
+      taskId: generationTaskIdRef.current,
       noiseParams: noiseParamsRef.current,
       terrainParams: terrainParamsRef.current,
     });
     setIsGenerating(true);
+    setProgress(0);
   };
 
   const handleRunErosion = () => {

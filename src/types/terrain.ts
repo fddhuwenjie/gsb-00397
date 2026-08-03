@@ -42,12 +42,14 @@ export type WorkerMessageType = 'GENERATE_HEIGHTMAP' | 'GENERATE_MESH' | 'EXPORT
 
 export interface WorkerGenerateHeightmap {
   type: 'GENERATE_HEIGHTMAP';
+  taskId: number;
   noiseParams: NoiseParams;
   terrainParams: TerrainParams;
 }
 
 export interface WorkerGenerateMesh {
   type: 'GENERATE_MESH';
+  taskId: number;
   chunkId: ChunkId;
   lodLevel: number;
   noiseParams: NoiseParams;
@@ -76,6 +78,7 @@ export type WorkerMessage = WorkerGenerateHeightmap | WorkerGenerateMesh | Worke
 
 export interface WorkerHeightmapResult {
   type: 'HEIGHTMAP_READY';
+  taskId: number;
   data: Float32Array;
   width: number;
   height: number;
@@ -85,12 +88,14 @@ export interface WorkerHeightmapResult {
 
 export interface WorkerMeshResult {
   type: 'MESH_READY';
+  taskId: number;
   meshData: ChunkMeshData;
 }
 
 export interface WorkerProgressResult {
   type: 'PROGRESS';
   percent: number;
+  taskId?: number;
 }
 
 export interface WorkerErosionResult {

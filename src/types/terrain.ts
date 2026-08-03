@@ -44,6 +44,7 @@ export interface WorkerGenerateHeightmap {
   type: 'GENERATE_HEIGHTMAP';
   noiseParams: NoiseParams;
   terrainParams: TerrainParams;
+  generation?: number;
 }
 
 export interface WorkerGenerateMesh {
@@ -54,6 +55,7 @@ export interface WorkerGenerateMesh {
   terrainParams: TerrainParams;
   globalMin?: number;
   globalMax?: number;
+  generation?: number;
 }
 
 export interface WorkerExportHeightmap {
@@ -81,11 +83,13 @@ export interface WorkerHeightmapResult {
   height: number;
   min: number;
   max: number;
+  generation?: number;
 }
 
 export interface WorkerMeshResult {
   type: 'MESH_READY';
   meshData: ChunkMeshData;
+  generation?: number;
 }
 
 export interface WorkerProgressResult {

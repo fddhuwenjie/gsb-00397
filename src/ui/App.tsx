@@ -227,12 +227,14 @@ export function App() {
       type: 'GENERATE_HEIGHTMAP',
       noiseParams: noiseParamsRef.current,
       terrainParams: terrainParamsRef.current,
+      generation: terrainManager.getGeneration(),
     });
     setIsGenerating(true);
 
     let frameCount = 0;
     let lastFpsUpdate = performance.now();
     let animationId: number;
+    let lastChunkCount = -1;
 
     const animate = () => {
       animationId = requestAnimationFrame(animate);
@@ -248,12 +250,22 @@ export function App() {
 
         if (terrainManagerRef.current) {
           setTriangleCount(terrainManagerRef.current.getTriangleCount());
-          setChunkCount(terrainManagerRef.current.getChunks().size);
         }
       }
 
       if (terrainManagerRef.current && cameraRef.current) {
         terrainManagerRef.current.update(cameraRef.current);
+      }
+
+      // Reflect the real number of loaded chunks every frame so the HUD stays
+      // in sync as the camera moves and chunks are added/removed. Only push to
+      // the store when it actually changes to avoid redundant re-renders.
+      if (terrainManagerRef.current) {
+        const loaded = terrainManagerRef.current.getChunks().size;
+        if (loaded !== lastChunkCount) {
+          lastChunkCount = loaded;
+          setChunkCount(loaded);
+        }
       }
 
       updateLodDebug();
@@ -301,12 +313,16 @@ export function App() {
 
   const handleRegenerate = () => {
     if (!terrainManagerRef.current || !workerRef.current) return;
-    
+
+    // Bump the generation (updateParams) BEFORE dispatching so the new heightmap
+    // request carries the current generation and any stale in-flight results are
+    // rejected.
     terrainManagerRef.current.updateParams(noiseParamsRef.current, terrainParamsRef.current);
     workerRef.current.postMessage({
       type: 'GENERATE_HEIGHTMAP',
       noiseParams: noiseParamsRef.current,
       terrainParams: terrainParamsRef.current,
+      generation: terrainManagerRef.current.getGeneration(),
     });
     setIsGenerating(true);
   };

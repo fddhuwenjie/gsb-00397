@@ -12,6 +12,7 @@ export function generateHeightmap(
   offsetZ: number = 0,
   fixedMin?: number,
   fixedMax?: number,
+  sampleStep: number = 1,
 ): { data: Float32Array; min: number; max: number } {
   const noise: NoiseSource =
     noiseParams.noiseType === 'perlin'
@@ -34,8 +35,8 @@ export function generateHeightmap(
 
   for (let z = 0; z < height; z++) {
     for (let x = 0; x < width; x++) {
-      const nx = (x + offsetX);
-      const nz = (z + offsetZ);
+      const nx = (x * sampleStep + offsetX);
+      const nz = (z * sampleStep + offsetZ);
       const value = fractalFn(noise, nx, nz, fbmParams);
       result[z * width + x] = value;
       if (value < min) min = value;

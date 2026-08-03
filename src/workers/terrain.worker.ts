@@ -1,6 +1,5 @@
 import { generateHeightmap } from '../terrain/heightmap';
-import { generateMesh } from '../terrain/mesh';
-import { generateColors } from '../terrain/coloring';
+import { generateChunkMeshData } from '../terrain/chunk';
 import { hydraulicErosion } from '../terrain/erosion';
 import type {
   WorkerMessage,
@@ -18,63 +17,31 @@ function postProgress(percent: number) {
 }
 
 function handleGenerateHeightmap(msg: WorkerGenerateHeightmap) {
-  const { noiseParams, terrainParams } = msg;
+  const { noiseParams, terrainParams, generation } = msg;
   const size = terrainParams.worldSize;
   const { data, min, max } = generateHeightmap(noiseParams, size, size);
   postProgress(100);
   self.postMessage(
-    { type: 'HEIGHTMAP_READY', data, width: size, height: size, min, max },
+    { type: 'HEIGHTMAP_READY', data, width: size, height: size, min, max, generation },
     [data.buffer] as Transferable[],
   );
 }
 
 function handleGenerateMesh(msg: WorkerGenerateMesh) {
-  const { chunkId, lodLevel, noiseParams, terrainParams, globalMin, globalMax } = msg;
-  const { chunkSize, heightScale, waterLevel, worldSize } = terrainParams;
+  const { chunkId, lodLevel, noiseParams, terrainParams, globalMin, globalMax, generation } = msg;
 
-  const lodScale = Math.pow(2, lodLevel);
-  const effectiveChunkSize = Math.max(1, Math.floor(chunkSize / lodScale));
-  const offsetX = chunkId.x * chunkSize;
-  const offsetZ = chunkId.z * chunkSize;
-
-  postProgress(20);
-  const { data: heightmap } = generateHeightmap(
+  const meshData: ChunkMeshData = generateChunkMeshData(
+    chunkId,
+    lodLevel,
     noiseParams,
-    effectiveChunkSize + 1,
-    effectiveChunkSize + 1,
-    offsetX,
-    offsetZ,
+    terrainParams,
     globalMin,
     globalMax,
+    postProgress,
   );
 
-  postProgress(50);
-  const mesh = generateMesh(
-    heightmap,
-    effectiveChunkSize + 1,
-    effectiveChunkSize + 1,
-    heightScale,
-    chunkSize,
-    offsetX,
-    offsetZ,
-  );
-
-  postProgress(75);
-  const vertexCount = (effectiveChunkSize + 1) * (effectiveChunkSize + 1);
-  const colors = generateColors(heightmap, mesh.normals, vertexCount, waterLevel);
-
-  const meshData: ChunkMeshData = {
-    id: chunkId,
-    lodLevel,
-    positions: mesh.positions,
-    normals: mesh.normals,
-    colors,
-    indices: mesh.indices,
-  };
-
-  postProgress(100);
   self.postMessage(
-    { type: 'MESH_READY', meshData },
+    { type: 'MESH_READY', meshData, generation },
     [
       meshData.positions.buffer,
       meshData.normals.buffer,

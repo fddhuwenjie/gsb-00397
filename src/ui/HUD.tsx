@@ -19,6 +19,12 @@ export function HUD() {
             <span className="text-cyan-400 font-medium min-w-24">CHUNKS</span>
             <span className="text-white font-bold">{chunkCount}</span>
           </div>
+          <div className="flex items-center gap-3">
+            <span className="text-cyan-400 font-medium min-w-24">STATUS</span>
+            <span className={isGenerating ? 'text-orange-400 font-bold' : 'text-green-400 font-bold'}>
+              {isGenerating ? 'GENERATING' : 'READY'}
+            </span>
+          </div>
           {isGenerating && (
             <div className="mt-3 pt-3 border-t border-cyan-500/30">
               <div className="flex items-center justify-between mb-1">
